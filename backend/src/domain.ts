@@ -68,8 +68,16 @@ export interface SessionLog {
   // The planned blocks at session start; absent on older records.
   blocks?: StudyBlock[];
   execution?: SessionExecution;
+  study?: SessionStudy;
   hasReflection: boolean;
   reflection?: ReflectionEntry;
+}
+
+export interface SessionStudy {
+  lesson: string;
+  notes: string;
+  material?: { name: string; text: string };
+  quizAnswers?: string[];
 }
 
 export interface Workspace {

@@ -20,6 +20,7 @@ export function sessionsCsv(sessions: SessionLog[]) {
     session.timingSource || "recorded",
     session.blocks ? JSON.stringify(session.blocks) : "",
     session.execution ? JSON.stringify(session.execution) : "",
+    session.study ? JSON.stringify(session.study) : "",
   ]);
   return [
     [
@@ -36,6 +37,7 @@ export function sessionsCsv(sessions: SessionLog[]) {
       "timingSource",
       "blocks",
       "execution",
+      "study",
     ],
     ...rows,
   ]

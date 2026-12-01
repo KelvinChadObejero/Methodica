@@ -28,12 +28,16 @@ test("device flows, sessions and reflections survive a new store without an API"
     flowTitle: flow.title,
     flowTag: flow.tag,
     subject: flow.tag,
-    startedAt: new Date(Date.now() - 60000).toISOString(),
-    durationMinutes: 1,
-    focusMinutes: 1,
+    startedAt: new Date(Date.now() - 300000).toISOString(),
+    durationMinutes: 5,
+    focusMinutes: 5,
     blocks: flow.blocks,
     status: "completed" as const,
   };
+  assert.throws(
+    () => store.saveSession({ ...input, durationMinutes: 4.99, focusMinutes: 4 }),
+    /at least 5 minutes/
+  );
   store.saveSession(input);
   store.saveReflection(input.id, { comprehension: 4, fatigue: 2, notes: "Recall exposed a gap." });
   store.saveSession(input); // Retrying a saved run must preserve its reflection.

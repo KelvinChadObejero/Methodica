@@ -31,6 +31,7 @@ Open http://localhost:5173. Vite proxies `/api` to `127.0.0.1:4000`; both proces
 - Flow library: create, rename, edit, delete, add/remove/reorder blocks by dragging or keyboard, calculate duration, and recover unsaved drafts in the same tab.
 - Technique toolkit with research references and quick-load blocks; import a starter template into the library and publish a saved flow to the private collection.
 - Timer using saved flows, pause/resume, skip, actual elapsed study time, and recovery after refresh in the same tab.
+- Website and Android sessions require at least five running minutes. Add optional lesson notes and upload `.txt`/`.md` study material for a short recall quiz at the end; notes, material and quiz answers stay with the saved session. Android stores session history and reflections privately on the device; account synchronization remains planned.
 - Sessions and editable reflections saved in the selected workspace; searchable/filterable history.
 - Dashboard summaries, subject breakdown, streaks and reports based on saved sessions.
 - Persistent browser theme and defaults; browser notifications for block transitions when permission is granted; Methodica-only JSON/CSV export.

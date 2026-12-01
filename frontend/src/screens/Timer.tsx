@@ -11,10 +11,16 @@ import {
   tick,
   toggleRun,
   timerNow,
+  canStartRun,
+  canFinishRun,
+  canSkipRunBlock,
   type TimerRun,
 } from "../lib/timer";
 import { useTimerLease } from "../lib/useTimerLease";
 import type { SessionLog } from "../types";
+import StudyNotes from "../components/StudyNotes";
+import SessionQuiz, { QuizResults } from "../components/SessionQuiz";
+import { MIN_SESSION_MINUTES, materialQuiz } from "../../../backend/src/study";
 
 function timeLabel(ms: number) {
   const seconds = Math.ceil(ms / 1000);
@@ -104,7 +110,8 @@ export default function Timer({ active }: { active: boolean }) {
   useEffect(() => {
     try {
       if (saved) sessionStorage.removeItem(storageKey);
-      else if (run?.startedAt) sessionStorage.setItem(storageKey, JSON.stringify(run));
+      else if (run?.startedAt || run?.study)
+        sessionStorage.setItem(storageKey, JSON.stringify(run));
       else sessionStorage.removeItem(storageKey);
     } catch {
       setStorageError(
@@ -129,14 +136,14 @@ export default function Timer({ active }: { active: boolean }) {
 
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (run?.startedAt && !saved) {
+      if ((run?.startedAt || run?.study) && !saved) {
         event.preventDefault();
         event.returnValue = "";
       }
     };
     window.addEventListener("beforeunload", beforeUnload);
     return () => window.removeEventListener("beforeunload", beforeUnload);
-  }, [run?.startedAt, saved]);
+  }, [run?.startedAt, run?.study, saved]);
 
   useEffect(() => {
     const previous = previousBlock.current;
@@ -173,8 +180,8 @@ export default function Timer({ active }: { active: boolean }) {
       setError("");
       const durationMinutes = Math.floor(completed.elapsedMs / 1000) / 60;
       try {
-        if (durationMinutes < 1 / 60 || !completed.startedAt)
-          throw new Error("Study for at least one second before saving a session.");
+        if (durationMinutes < MIN_SESSION_MINUTES || !completed.startedAt)
+          throw new Error("Run your timer for at least 5 minutes before saving a session.");
         const result = await saveSession({
           id: completed.id,
           flowId: completed.flow.id,
@@ -184,6 +191,7 @@ export default function Timer({ active }: { active: boolean }) {
           subject: completed.flow.tag,
           blocks: completed.flow.blocks,
           ...(completed.execution ? { execution: completed.execution } : {}),
+          ...(completed.study ? { study: completed.study } : {}),
           durationMinutes,
           focusMinutes: Math.min(durationMinutes, Math.floor(completed.focusMs / 1000) / 60),
           status: completed.skipped ? "stopped" : "completed",
@@ -207,7 +215,15 @@ export default function Timer({ active }: { active: boolean }) {
   // One request per completed run. A failed save is retried explicitly with the same ID.
   const requestedId = useRef<string | null>(null);
   useEffect(() => {
-    if (canControl && run?.completed && !saved && requestedId.current !== run.id) {
+    const quizPending = run?.study?.material && !run.study.quizAnswers && !run.quizSkipped;
+    if (
+      canControl &&
+      run?.completed &&
+      run.elapsedMs >= MIN_SESSION_MINUTES * 60000 &&
+      !quizPending &&
+      !saved &&
+      requestedId.current !== run.id
+    ) {
       requestedId.current = run.id;
       void save(run);
     }
@@ -216,16 +232,20 @@ export default function Timer({ active }: { active: boolean }) {
   const toggle = useCallback(
     () =>
       setRun((current) =>
-        current && canControl ? toggleRun(current, timerNow(), prefs.autoStartBreaks) : current
+        current && canControl && canStartRun(current)
+          ? toggleRun(current, timerNow(), prefs.autoStartBreaks)
+          : current
       ),
     [prefs.autoStartBreaks, canControl]
   );
   const reset = useCallback(() => {
     if (!run || busy || !canControl) return;
     if (
-      run.startedAt &&
+      (run.startedAt || run.study) &&
       !saved &&
-      !window.confirm("Discard this timer run and start over? Unsaved study time will be lost.")
+      !window.confirm(
+        "Discard this timer run and start over? Unsaved study time and lesson notes will be lost."
+      )
     )
       return;
     setRun(newRun(run.flow));
@@ -236,7 +256,9 @@ export default function Timer({ active }: { active: boolean }) {
   const skip = useCallback(
     () =>
       setRun((current) =>
-        current && canControl ? skipBlock(current, timerNow(), prefs.autoStartBreaks) : current
+        current && canControl && canSkipRunBlock(current, timerNow(), prefs.autoStartBreaks)
+          ? skipBlock(current, timerNow(), prefs.autoStartBreaks)
+          : current
       ),
     [prefs.autoStartBreaks, canControl]
   );
@@ -288,6 +310,13 @@ export default function Timer({ active }: { active: boolean }) {
   }
   const block = run?.flow.blocks[run.blockIndex];
   const progress = block && run ? 1 - run.remainingMs / (block.durationMinutes * 60000) : 0;
+  const needsQuiz =
+    !!run?.completed &&
+    run.elapsedMs >= MIN_SESSION_MINUTES * 60000 &&
+    !!run.study?.material &&
+    !run.study.quizAnswers &&
+    !run.quizSkipped &&
+    !saved;
 
   return (
     <section className="screen timer-screen">
@@ -343,6 +372,14 @@ export default function Timer({ active }: { active: boolean }) {
             onChange={(event) => {
               const flow = data?.flows.find((item) => item.id === event.target.value);
               if (flow) {
+                if (
+                  run?.study &&
+                  !saved &&
+                  !window.confirm(
+                    "Switch flows and discard these unsaved lesson notes and study material?"
+                  )
+                )
+                  return;
                 setRun(newRun(flow));
                 setSaved(null);
                 setError("");
@@ -364,6 +401,18 @@ export default function Timer({ active }: { active: boolean }) {
           </select>
         </label>
       </div>
+      {run && (
+        <StudyNotes
+          key={run.id}
+          study={run.study}
+          disabled={!canControl || run.completed || busy}
+          onChange={(study) => {
+            setRun((current) =>
+              current?.id === run.id && !current.completed ? { ...current, study } : current
+            );
+          }}
+        />
+      )}
       {!run || !block ? (
         <div className="card empty-state">
           <h2>Your next session starts with a flow.</h2>
@@ -415,7 +464,7 @@ export default function Timer({ active }: { active: boolean }) {
           <div className="timer-controls">
             <button
               className="btn btn-lg"
-              disabled={!canControl || run.completed || busy}
+              disabled={!canControl || run.completed || busy || !canStartRun(run)}
               onClick={toggle}
             >
               {run.deadline ? "Pause" : run.startedAt ? "Resume" : "Start session"}
@@ -430,6 +479,7 @@ export default function Timer({ active }: { active: boolean }) {
                 run.completed ||
                 !run.startedAt ||
                 run.blockIndex >= run.flow.blocks.length - 1 ||
+                !canSkipRunBlock(run, timerNow(), prefs.autoStartBreaks) ||
                 busy
               }
               onClick={skip}
@@ -438,22 +488,44 @@ export default function Timer({ active }: { active: boolean }) {
             </button>
           </div>
           <button
-            className="text-button"
+            className="btn btn-lg finish-session-button"
+            aria-describedby="minimum-session-help"
             disabled={
               !canControl ||
               !run.startedAt ||
               run.completed ||
               busy ||
-              tick(run, timerNow()).elapsedMs < 1000
+              !canFinishRun(run, timerNow(), prefs.autoStartBreaks)
             }
             onClick={() =>
               setRun((current) =>
-                current ? finishRun(current, timerNow(), prefs.autoStartBreaks) : null
+                current && canFinishRun(current, timerNow(), prefs.autoStartBreaks)
+                  ? finishRun(current, timerNow(), prefs.autoStartBreaks)
+                  : current
               )
             }
           >
             Finish & save elapsed time
           </button>
+          <p className="muted" id="minimum-session-help">
+            {!canStartRun(run) ? (
+              <>
+                Sessions need a flow of at least 5 minutes.{" "}
+                <button className="text-button" onClick={() => navigate("builder")}>
+                  Extend this flow in the builder
+                </button>
+                .
+              </>
+            ) : (
+              "Minimum session: 5 minutes of elapsed timer time. Pauses do not count. Skipping is available when enough time remains to reach 5 minutes."
+            )}
+          </p>
+          {run.completed && run.elapsedMs < MIN_SESSION_MINUTES * 60000 && !saved && (
+            <p className="feedback" role="status">
+              This run ended before 5 minutes and cannot be saved as a session. Reset to begin a new
+              run.
+            </p>
+          )}
           <p className="muted">
             {(run.elapsedMs / 60000).toFixed(1)} min elapsed · {(run.focusMs / 60000).toFixed(1)}{" "}
             min studying
@@ -494,7 +566,36 @@ export default function Timer({ active }: { active: boolean }) {
               </div>
             </div>
           )}
+          {saved?.study?.quizAnswers && <QuizResults study={saved.study} />}
         </div>
+      )}
+      {needsQuiz && run?.study && (
+        <SessionQuiz
+          study={run.study}
+          answers={run.quizDraft || []}
+          disabled={!canControl || busy}
+          onAnswers={(quizDraft) =>
+            setRun((current) => (current ? { ...current, quizDraft } : current))
+          }
+          onComplete={() =>
+            setRun((current) =>
+              current?.study?.material
+                ? {
+                    ...current,
+                    study: {
+                      ...current.study,
+                      quizAnswers: materialQuiz(current.study.material.text).map(
+                        (_, index) => current.quizDraft?.[index] || ""
+                      ),
+                    },
+                  }
+                : current
+            )
+          }
+          onSkip={() =>
+            setRun((current) => (current ? { ...current, quizSkipped: true } : current))
+          }
+        />
       )}
     </section>
   );

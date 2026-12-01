@@ -7,6 +7,7 @@ import type {
   StudyBlock,
 } from "./domain.js";
 import { studyTypes } from "./seed.js";
+import { validateSessionStudy } from "./study.js";
 
 // Stay below Vercel's 4.5 MB request cap, including the review envelope.
 export const MAX_IMPORT_BYTES = 4 * 1024 * 1024;
@@ -203,6 +204,13 @@ function session(value: unknown): SessionLog {
     ...(input.blocks === undefined ? {} : { blocks: validateStudyBlocks(input.blocks) }),
     hasReflection: input.hasReflection,
   };
+  if (input.study !== undefined) {
+    try {
+      entry.study = validateSessionStudy(input.study);
+    } catch (cause) {
+      throw new WorkspaceImportError((cause as Error).message);
+    }
+  }
   if (input.execution !== undefined)
     entry.execution = validateExecution(
       input.execution,

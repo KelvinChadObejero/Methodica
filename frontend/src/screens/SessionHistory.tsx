@@ -5,6 +5,7 @@ import { useWorkspace } from "../lib/useWorkspace";
 import { navigate } from "../lib/navigation";
 import { dayKey } from "../lib/analytics";
 import SessionSharing from "../components/SessionSharing";
+import { QuizResults } from "../components/SessionQuiz";
 export default function SessionHistory() {
   const { data, getHistory, mode, user } = useWorkspace();
   const [query, setQuery] = useState("");
@@ -239,6 +240,22 @@ export default function SessionHistory() {
                   <p className="muted">
                     Execution events were not recorded for this older session.
                   </p>
+                )}
+                {session.study && (
+                  <details className="snapshot-detail study-detail">
+                    <summary>
+                      Lesson notes & study material
+                      {session.study.lesson ? ` · ${session.study.lesson}` : ""}
+                    </summary>
+                    <p className="study-text">{session.study.notes || "No study notes added."}</p>
+                    {session.study.material && (
+                      <details>
+                        <summary>Study material: {session.study.material.name}</summary>
+                        <p className="study-text">{session.study.material.text}</p>
+                      </details>
+                    )}
+                    <QuizResults study={session.study} />
+                  </details>
                 )}
                 <div className="inline-actions">
                   {session.reflection && (

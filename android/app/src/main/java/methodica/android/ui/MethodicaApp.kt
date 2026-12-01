@@ -5,12 +5,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.Text
+import androidx.compose.material3.Snackbar
+import methodica.android.model.SessionArchive
+import android.content.Context
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import methodica.android.navigation.MethodicaBottomBar
 import methodica.android.navigation.MethodicaTopBar
@@ -30,15 +37,23 @@ fun MethodicaApp(
     viewModel: MethodicaViewModel = viewModel()
 ) {
     var currentScreen by remember { mutableStateOf<Screen>(Screen.Dashboard) }
+    val context = LocalContext.current
+    LaunchedEffect(viewModel) { viewModel.attachArchive(SessionArchive(context.getSharedPreferences("methodica-study", Context.MODE_PRIVATE))) }
 
     val flows by viewModel.flows.collectAsState()
-    val activeFlow = viewModel.activeFlow
+    val selectedFlowId by viewModel.selectedFlowId.collectAsState()
+    val activeFlow = flows.find { it.id == selectedFlowId } ?: flows.firstOrNull()
     val isTimerRunning by viewModel.isTimerRunning.collectAsState()
     val currentBlockIndex by viewModel.currentBlockIndex.collectAsState()
     val remainingSeconds by viewModel.remainingSeconds.collectAsState()
     val elapsedStudySeconds by viewModel.elapsedStudySeconds.collectAsState()
     val elapsedBreakSeconds by viewModel.elapsedBreakSeconds.collectAsState()
     val timerCompleted by viewModel.timerCompleted.collectAsState()
+    val study by viewModel.study.collectAsState()
+    val quizPending by viewModel.quizPending.collectAsState()
+    val quizAnswers by viewModel.quizDraft.collectAsState()
+    val savedSession by viewModel.savedSession.collectAsState()
+    val saveError by viewModel.saveError.collectAsState()
 
     val sessions by viewModel.sessionHistory.collectAsState()
     val reflections by viewModel.reflections.collectAsState()
@@ -53,6 +68,7 @@ fun MethodicaApp(
     )
 
     Scaffold(
+        snackbarHost = { if (saveError.isNotEmpty()) Snackbar(Modifier.padding(16.dp)) { Text(saveError) } },
         topBar = {
             MethodicaTopBar(
                 currentScreen = currentScreen,
@@ -137,8 +153,19 @@ fun MethodicaApp(
                         onSkipBlock = { viewModel.skipBlock() },
                         onFinishSession = {
                             viewModel.finishSession()
-                            currentScreen = Screen.Reflection
-                        }
+                        },
+                        study = study,
+                        quizPending = quizPending,
+                        quizAnswers = quizAnswers,
+                        sessionSaved = savedSession != null,
+                        canSkip = viewModel.canSkipBlock,
+                        onNotes = viewModel::updateStudy,
+                        onMaterial = viewModel::attachMaterial,
+                        onQuizAnswer = viewModel::updateQuizAnswer,
+                        onQuizSubmit = { viewModel.submitQuiz() },
+                        onQuizSkip = { viewModel.submitQuiz(skip = true) },
+                        onReflect = { currentScreen = Screen.Reflection },
+                        onReset = viewModel::resetTimerForActiveFlow
                     )
                 }
 
@@ -146,8 +173,7 @@ fun MethodicaApp(
                     ReflectionScreen(
                         session = pendingSession ?: sessions.firstOrNull(),
                         onSaveReflection = { sessionId, comp, fat, notes ->
-                            viewModel.saveReflection(sessionId, comp, fat, notes)
-                            currentScreen = Screen.History
+                            if (viewModel.saveReflection(sessionId, comp, fat, notes)) currentScreen = Screen.History
                         }
                     )
                 }

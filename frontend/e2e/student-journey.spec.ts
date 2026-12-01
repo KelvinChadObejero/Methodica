@@ -56,16 +56,17 @@ test("student builds, completes two blocks, recovers a failed reflection and reo
   page,
   browser,
 }, testInfo) => {
+  test.setTimeout(420000);
   const email = `student-${Date.now()}@example.test`;
   await register(page, "Class student", email);
   await page.getByRole("button", { name: "Flow Builder", exact: true }).click();
   await page.getByLabel("Flow name").fill("Biology class preparation");
   await page.getByLabel("Subject", { exact: true }).fill("Biology");
   await page.getByLabel("Block name", { exact: true }).fill("Practice a problem");
-  await page.getByLabel("Minutes", { exact: true }).fill("1");
+  await page.getByLabel("Minutes", { exact: true }).fill("3");
   await page.getByRole("button", { name: "+ Add study block", exact: true }).click();
   await page.getByLabel("Block name", { exact: true }).nth(1).fill("Recall the solution");
-  await page.getByLabel("Minutes", { exact: true }).nth(1).fill("1");
+  await page.getByLabel("Minutes", { exact: true }).nth(1).fill("2");
   await page
     .getByRole("button", { name: "Drag block 2", exact: true })
     .dragTo(page.getByRole("listitem").first());
@@ -169,7 +170,7 @@ test("student builds, completes two blocks, recovers a failed reflection and reo
   await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   // Real elapsed time, including background/focus changes. No fake timer clock.
   await expect(page.getByRole("button", { name: "Retry save", exact: true })).toBeVisible({
-    timeout: 130000,
+    timeout: 310000,
   });
   await page.getByRole("button", { name: "Retry save", exact: true }).click();
   await expect(page.getByText("Session saved.", { exact: true })).toBeVisible();
@@ -194,7 +195,7 @@ test("student builds, completes two blocks, recovers a failed reflection and reo
   const saved = await (await page.request.get("/api/workspace")).json();
   expect(saved.sessions).toHaveLength(1);
   expect(saved.sessions[0].status).toBe("completed");
-  expect(saved.sessions[0].durationMinutes).toBe(2);
+  expect(saved.sessions[0].durationMinutes).toBe(5);
   expect(saved.sessions[0].blocks).toEqual(flow.blocks);
   expect(
     saved.sessions[0].execution.blocks.map((block: { outcome: string }) => block.outcome)
@@ -228,7 +229,7 @@ test("student builds, completes two blocks, recovers a failed reflection and reo
   ).toBe(true);
   await second.screenshot({ path: testInfo.outputPath("mobile-history.png"), fullPage: true });
   await second.getByRole("button", { name: "Flow Builder", exact: true }).click();
-  await second.getByRole("button", { name: /Biology class preparation.*2 min/ }).click();
+  await second.getByRole("button", { name: /Biology class preparation.*5 min/ }).click();
   await expect(second.getByLabel("Block name", { exact: true }).first()).toHaveValue(
     "Practice a problem"
   );
@@ -429,9 +430,9 @@ test("backup and legacy imports require review, preserve sources and safely dedu
       flowTitle: "Saved backup flow",
       flowTag: "General",
       subject: "General",
-      startedAt: new Date(Date.now() - 120000).toISOString(),
-      durationMinutes: 1,
-      focusMinutes: 1,
+      startedAt: new Date(Date.now() - 360000).toISOString(),
+      durationMinutes: 5,
+      focusMinutes: 5,
       status: "completed",
       hasReflection: true,
       reflection: {
@@ -528,7 +529,7 @@ test("backup and legacy imports require review, preserve sources and safely dedu
         flowTag: "Physics",
         subject: "Physics",
         startedAt: new Date(Date.now() - (i + 1) * 86400000).toISOString(),
-        durationMinutes: 1,
+        durationMinutes: 5,
         focusMinutes: 0.5,
         status: "stopped",
         blocks: source.flows[0].blocks,
@@ -591,6 +592,94 @@ test("backup and legacy imports require review, preserve sources and safely dedu
   expect((await (await page.request.get("/api/workspace")).json()).sessions).toHaveLength(0);
 });
 
+test("lesson notes and uploaded-material quiz survive refresh, failed saves and history", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Use this device", exact: true }).click();
+  await page.getByRole("button", { name: "Study Timer", exact: true }).click();
+  const finish = page.getByRole("button", { name: "Finish & save elapsed time", exact: true });
+  await expect(finish).toBeDisabled();
+  await page.locator(".study-notes summary").click();
+  await page.getByLabel("Lesson or topic", { exact: true }).fill("Cell biology");
+  await page
+    .getByLabel("Study notes", { exact: true })
+    .fill("Compare energy processes after class.");
+  await page
+    .getByLabel("Upload study material", { exact: true })
+    .setInputFiles({
+      name: "empty.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("Title only"),
+    });
+  await expect(page.getByRole("alert")).toContainText("six or more words");
+  const material =
+    "Photosynthesis converts sunlight into chemical energy in plants. Chlorophyll absorbs the light that powers this process. Mitochondria release energy through cellular respiration in cells.";
+  await page
+    .getByLabel("Upload study material", { exact: true })
+    .setInputFiles({ name: "biology.txt", mimeType: "text/plain", buffer: Buffer.from(material) });
+  await expect(
+    page.getByText("biology.txt · 3 quiz questions ready", { exact: true })
+  ).toBeVisible();
+  await page.clock.install();
+  await page.getByRole("button", { name: "Start session", exact: true }).click();
+  await page.clock.fastForward(299000);
+  await expect(finish).toBeDisabled();
+  await page.clock.fastForward(1000);
+  await expect(finish).toBeEnabled();
+  await finish.click();
+  await expect(page.getByRole("heading", { name: "What stayed with you?" })).toBeVisible();
+  await page.getByLabel("Answer 1", { exact: true }).fill("Photosynthesis");
+  await reloadAcceptingDialogs(page);
+  await expect(page.getByLabel("Answer 1", { exact: true })).toHaveValue("Photosynthesis");
+  await page.getByLabel("Answer 2", { exact: true }).fill("wrong");
+  await page.getByLabel("Answer 3", { exact: true }).fill("Mitochondria");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath("mobile-dark-quiz.png"), fullPage: true });
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "methodica-device-workspace-v1") {
+        Storage.prototype.setItem = original;
+        throw new DOMException("Simulated full storage", "QuotaExceededError");
+      }
+      return original.call(this, key, value);
+    };
+  });
+  await page.getByRole("button", { name: "Check answers & save session", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("could not save");
+  await page.getByRole("button", { name: "Retry save", exact: true }).click();
+  await expect(page.getByText("Session saved.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recall quiz: 2/3" })).toBeVisible();
+  const saved = await page.evaluate(
+    () => JSON.parse(localStorage.getItem("methodica-device-workspace-v1")!).workspace.sessions[0]
+  );
+  expect(saved.durationMinutes).toBe(5);
+  expect(saved.study.material.text).toBe(material);
+  await page.getByRole("button", { name: "View history", exact: true }).click();
+  await page.getByText("Lesson notes & study material · Cell biology", { exact: true }).click();
+  await expect(
+    page
+      .locator(".session-card")
+      .getByText("Compare energy processes after class.", { exact: true })
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recall quiz: 2/3" })).toBeVisible();
+  await page.getByRole("button", { name: "Study Timer", exact: true }).click();
+  await page.getByRole("button", { name: "Study again", exact: true }).click();
+  await page.locator(".study-notes summary").click();
+  await page.getByLabel("Study notes", { exact: true }).fill("Notes without material");
+  await page.getByRole("button", { name: "Start session", exact: true }).click();
+  await page.clock.fastForward(300000);
+  await finish.click();
+  await expect(page.getByText("Session saved.", { exact: true })).toBeVisible();
+  await expect(page.locator(".session-quiz")).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.screenshot({ path: info.outputPath("desktop-light-timer.png"), fullPage: true });
+});
+
 test("a duplicated device tab waits for its owner, then recovers safely after tab closure", async ({
   page,
 }, info) => {
@@ -631,6 +720,9 @@ test("a duplicated device tab waits for its owner, then recovers safely after ta
       )
     )
     .toBeGreaterThan(before.elapsedMs + 1000);
+  // Advance the browser clock to meet the five-minute save minimum in device mode.
+  await duplicate.clock.install();
+  await duplicate.clock.fastForward(300000);
   await duplicate.getByRole("button", { name: "Skip block", exact: true }).click();
   await duplicate.getByRole("button", { name: "Finish & save elapsed time", exact: true }).click();
   await expect(duplicate.getByText("Session saved.", { exact: true })).toBeVisible();
