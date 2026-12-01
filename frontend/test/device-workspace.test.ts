@@ -80,3 +80,27 @@ test("corrupt or full browser storage never reports a successful save or resets 
   );
   assert.equal(storage.values.get(DEVICE_WORKSPACE_KEY), before);
 });
+
+test("flow saves require five total minutes and deleting the last flow stays deleted", () => {
+  const storage = browserStorage();
+  const store = new DeviceWorkspace(storage);
+  store.initialize({ workspace: initialWorkspace(), studyTypes });
+  const base = {
+    ...initialWorkspace().flows[0],
+    blocks: [{ id: "short", title: "Practice", type: "focus" as const, durationMinutes: 4 }],
+    totalMinutes: 999,
+  };
+  const before = structuredClone(store.read().workspace);
+  assert.throws(() => store.saveFlow(base, true), /at least 5 minutes/);
+  assert.deepEqual(store.read().workspace, before);
+  const saved = store.saveFlow(
+    { ...base, blocks: [{ ...base.blocks[0], durationMinutes: 5 }] },
+    true
+  );
+  assert.equal(saved.totalMinutes, 5);
+  assert.throws(() => store.saveFlow({ ...base, id: saved.id }, false), /at least 5 minutes/);
+  assert.equal(store.read().workspace.flows.find((flow) => flow.id === saved.id)?.totalMinutes, 5);
+  for (const flow of store.read().workspace.flows) store.deleteFlow(flow.id);
+  assert.deepEqual(new DeviceWorkspace(storage).read().workspace.flows, []);
+  assert.deepEqual(store.read().workspace.sessions, before.sessions);
+});

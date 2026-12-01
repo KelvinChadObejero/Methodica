@@ -127,11 +127,10 @@ fun MethodicaApp(
                     TechniquesScreen(
                         techniques = viewModel.techniques,
                         onLoadTechnique = { technique ->
-                            viewModel.loadTechniqueAsFlow(technique)
-                            currentScreen = Screen.Flows
+                            if (viewModel.loadTechniqueAsFlow(technique) != null) currentScreen = Screen.Flows
                         },
                         onStartTechniqueTimer = { technique ->
-                            val newFlow = viewModel.loadTechniqueAsFlow(technique)
+                            val newFlow = viewModel.loadTechniqueAsFlow(technique) ?: return@TechniquesScreen
                             viewModel.selectFlow(newFlow.id)
                             viewModel.startTimer()
                             currentScreen = Screen.Timer
@@ -192,8 +191,7 @@ fun MethodicaApp(
                 Screen.Community -> {
                     CommunityScreen(
                         onImportFlow = { title, subject, blocks ->
-                            viewModel.importCommunityFlow(title, subject, blocks)
-                            currentScreen = Screen.Flows
+                            if (viewModel.importCommunityFlow(title, subject, blocks) != null) currentScreen = Screen.Flows
                         }
                     )
                 }

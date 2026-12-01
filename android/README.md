@@ -1,5 +1,7 @@
 # Methodica Android
 
+Flow Builder lists saved flows with Select and Delete controls. New and edited flows must total at least five minutes before Save Flow or Start Timer is enabled. Delete requires confirmation, allows an empty library, and preserves session history. Saved flow changes persist privately on the device, including deletion of the last flow. New Flow creates a separate flow instead of replacing the selected one.
+
 Open this directory in Android Studio, or set `ANDROID_HOME` to your Android SDK and use the Gradle wrapper. The repository's daemon toolchain configuration provisions its required JDK.
 
 ```powershell

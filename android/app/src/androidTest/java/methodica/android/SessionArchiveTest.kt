@@ -90,4 +90,26 @@ class SessionArchiveTest {
             assertEquals("corrupt", preferences.getString("sessions-v1", null))
         } finally { preferences.edit().clear().commit() }
     }
+
+    @Test
+    fun savedFlowChangesAndEmptyLibrarySurviveReopeningStorage() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val preferences = context.getSharedPreferences("test-flow-archive", Context.MODE_PRIVATE)
+        preferences.edit().clear().commit()
+        try {
+            val viewModel = MethodicaViewModel()
+            viewModel.attachArchive(SessionArchive(preferences))
+            val flow = requireNotNull(viewModel.saveNewFlow("Keep this flow", "Biology", "", listOf(StudyBlock(title = "Recall", durationMinutes = 5, type = BlockType.RECALL))))
+            val reopened = MethodicaViewModel()
+            reopened.attachArchive(SessionArchive(preferences))
+            assertTrue(reopened.flows.value.any { it.id == flow.id })
+            assertTrue(reopened.updateFlow(flow.copy(title = "Renamed flow")))
+            assertEquals("Renamed flow", SessionArchive(preferences).readFlows()?.find { it.id == flow.id }?.title)
+            reopened.flows.value.toList().forEach { assertTrue(reopened.deleteFlow(it.id)) }
+            val empty = MethodicaViewModel()
+            empty.attachArchive(SessionArchive(preferences))
+            assertTrue(empty.flows.value.isEmpty())
+            assertNull(empty.activeFlow)
+        } finally { preferences.edit().clear().commit() }
+    }
 }

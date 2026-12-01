@@ -100,6 +100,8 @@ function flowInput(body: unknown): Omit<StudyFlow, "id"> {
   if (!blocks.some((block) => block.type !== "break"))
     throw new HttpError(400, "Include at least one study block.");
   const totalMinutes = blocks.reduce((sum, block) => sum + block.durationMinutes, 0);
+  if (totalMinutes < MIN_SESSION_MINUTES)
+    throw new HttpError(400, "A flow must total at least 5 minutes before it can be saved.");
   if (totalMinutes > 480) throw new HttpError(400, "A flow cannot exceed 480 minutes.");
   return {
     title: text(input.title, "Flow title"),

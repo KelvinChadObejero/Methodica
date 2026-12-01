@@ -6,6 +6,7 @@ import { loadPrefs } from "../lib/preferences";
 import { navigate } from "../lib/navigation";
 import { clearDraft, draftKey, isFlowDraft, readDraft, writeDraft } from "../lib/drafts";
 import { useUnsavedChanges } from "../lib/useUnsavedChanges";
+import { MIN_SESSION_MINUTES } from "../../../backend/src/study";
 
 function newFlow(technique?: StudyType): StudyFlow {
   return {
@@ -97,6 +98,10 @@ export default function FlowBuilder() {
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (total < MIN_SESSION_MINUTES) {
+      setError("A flow must total at least 5 minutes before it can be saved.");
+      return;
+    }
     setBusy(true);
     setError("");
     setMessage("");
@@ -117,6 +122,7 @@ export default function FlowBuilder() {
   async function remove(id: string) {
     setBusy(true);
     setError("");
+    setMessage("");
     try {
       await deleteFlow(id);
       setPendingDelete(null);
@@ -168,7 +174,7 @@ export default function FlowBuilder() {
               </button>
               {pendingDelete === flow.id ? (
                 <div className="inline-actions">
-                  <span>Delete this flow?</span>
+                  <span>Delete “{flow.title}”? Saved session history will stay.</span>
                   <button
                     className="btn ghost"
                     disabled={busy}
@@ -186,7 +192,7 @@ export default function FlowBuilder() {
                 </div>
               ) : (
                 <button
-                  className="text-button"
+                  className="btn ghost library-delete"
                   disabled={busy}
                   onClick={() => setPendingDelete(flow.id)}
                   aria-label={`Delete ${flow.title}`}
@@ -410,13 +416,18 @@ export default function FlowBuilder() {
                     ? "Start with one small goal"
                     : "Saved to your workspace"}
               </span>
-              <button className="btn" type="submit">
+              <button
+                className="btn"
+                type="submit"
+                disabled={total < MIN_SESSION_MINUTES}
+                aria-describedby={total < MIN_SESSION_MINUTES ? "flow-minimum-help" : undefined}
+              >
                 {busy ? "Saving…" : "Save flow"}
               </button>
             </div>
-            {total < 5 && (
-              <p className="muted">
-                Add at least 5 minutes of blocks to start this flow as a study session.
+            {total < MIN_SESSION_MINUTES && (
+              <p className="muted" id="flow-minimum-help" role="status">
+                A flow must total at least 5 minutes before you can save it.
               </p>
             )}
           </fieldset>
@@ -433,9 +444,11 @@ export default function FlowBuilder() {
           {message && (
             <p className="feedback" role="status">
               {message}{" "}
-              <button className="text-button" type="button" onClick={() => navigate("timer")}>
-                Open timer →
-              </button>
+              {!isNew && message.startsWith("Flow saved") && (
+                <button className="text-button" type="button" onClick={() => navigate("timer")}>
+                  Open timer →
+                </button>
+              )}
             </p>
           )}
         </form>

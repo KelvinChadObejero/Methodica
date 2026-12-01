@@ -93,6 +93,8 @@ export class DeviceWorkspace {
     )
       throw new Error("Each block needs a name and a whole-number duration from 1–120 minutes.");
     const totalMinutes = input.blocks.reduce((sum, block) => sum + block.durationMinutes, 0);
+    if (totalMinutes < MIN_SESSION_MINUTES)
+      throw new Error("A flow must total at least 5 minutes before it can be saved.");
     if (totalMinutes > 480) throw new Error("A flow cannot exceed 480 minutes.");
     return this.update((data) => {
       const index = data.flows.findIndex((flow) => flow.id === input.id);
