@@ -1,6 +1,7 @@
 package methodica.android.ui.screens
 
 import androidx.compose.foundation.background
+import methodica.android.theme.methodicaBackground
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +25,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -45,6 +45,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import methodica.android.model.BlockType
 import methodica.android.model.StudyFlow
+import methodica.android.model.SessionStudy
+import methodica.android.model.StudyMaterial
+import methodica.android.model.MIN_SESSION_SECONDS
 import methodica.android.theme.ColorBreakBlock
 import methodica.android.theme.ColorFocusBlock
 import methodica.android.theme.ColorLongBreakBlock
@@ -62,7 +65,19 @@ fun TimerScreen(
     onStartTimer: () -> Unit,
     onPauseTimer: () -> Unit,
     onSkipBlock: () -> Unit,
-    onFinishSession: () -> Unit
+    onFinishSession: () -> Unit,
+    study: SessionStudy,
+    quizPending: Boolean,
+    quizAnswers: List<String>,
+    sessionSaved: Boolean,
+    canSkip: Boolean,
+    onNotes: (String, String) -> Unit,
+    onMaterial: (StudyMaterial?) -> Boolean,
+    onQuizAnswer: (Int, String) -> Unit,
+    onQuizSubmit: () -> Unit,
+    onQuizSkip: () -> Unit,
+    onReflect: () -> Unit,
+    onReset: () -> Unit
 ) {
     val scrollState = rememberScrollState()
 
@@ -86,7 +101,7 @@ fun TimerScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(methodicaBackground())
             .verticalScroll(scrollState)
             .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -237,6 +252,7 @@ fun TimerScreen(
                     // Skip Button
                     OutlinedButton(
                         onClick = onSkipBlock,
+                        enabled = canSkip && !timerCompleted,
                         shape = CircleShape,
                         modifier = Modifier.size(54.dp)
                     ) {
@@ -246,6 +262,7 @@ fun TimerScreen(
                     // Play/Pause Main Button
                     Button(
                         onClick = { if (isTimerRunning) onPauseTimer() else onStartTimer() },
+                        enabled = !timerCompleted && (flow?.totalMinutes ?: 0) >= 5,
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = chipColor),
                         modifier = Modifier.size(72.dp)
@@ -258,21 +275,25 @@ fun TimerScreen(
                         )
                     }
 
-                    // Stop & Reflect Button
-                    OutlinedButton(
-                        onClick = onFinishSession,
-                        shape = CircleShape,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                        modifier = Modifier.size(54.dp)
-                    ) {
-                        Icon(Icons.Default.Stop, contentDescription = "End Session", tint = MaterialTheme.colorScheme.error)
-                    }
                 }
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = onFinishSession,
+                    enabled = elapsedStudySeconds + elapsedBreakSeconds >= MIN_SESSION_SECONDS && !timerCompleted,
+                    modifier = Modifier.fillMaxWidth().height(64.dp), shape = RoundedCornerShape(10.dp)) {
+                    Text("Finish & save elapsed time", style = MaterialTheme.typography.titleMedium)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(if ((flow?.totalMinutes ?: 0) < 5) "Extend this flow to at least 5 minutes before starting." else "Minimum session: 5 running minutes. Pauses do not count. Skip is available when enough time remains to reach 5 minutes.", style = MaterialTheme.typography.bodySmall)
             }
         }
 
         // Completion Banner / Next Step
-        if (timerCompleted) {
+        StudyNotesCard(study, !timerCompleted, onNotes, onMaterial)
+        if (quizPending) SessionQuizCard(study, quizAnswers, onQuizAnswer, onQuizSubmit, onQuizSkip)
+        if (timerCompleted && !quizPending && !sessionSaved && elapsedStudySeconds + elapsedBreakSeconds >= MIN_SESSION_SECONDS) {
+            Button(onClick = onFinishSession) { Text("Retry save") }
+        }
+        if (timerCompleted && sessionSaved) {
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
@@ -302,14 +323,16 @@ fun TimerScreen(
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Button(
-                        onClick = onFinishSession,
+                        onClick = onReflect,
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                     ) {
-                        Text("Reflect & Log Session", fontWeight = FontWeight.Bold)
+                        Text("Add reflection", fontWeight = FontWeight.Bold)
                         Spacer(modifier = Modifier.width(6.dp))
                         Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
                     }
+                    OutlinedButton(onClick = onReset) { Text("Study again") }
+                    StudyQuizResults(study)
                 }
             }
         }

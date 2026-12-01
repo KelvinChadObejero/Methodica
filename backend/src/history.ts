@@ -50,9 +50,13 @@ export function historyPage(
       (s) =>
         (!query.subject || s.subject === query.subject) &&
         (!query.reflected || s.hasReflection) &&
-        [s.flowTitle, s.subject, s.reflection?.notes || ""].some((v) =>
-          v.toLowerCase().includes(query.q.toLowerCase())
-        )
+        [
+          s.flowTitle,
+          s.subject,
+          s.reflection?.notes || "",
+          s.study?.lesson || "",
+          s.study?.notes || "",
+        ].some((v) => v.toLowerCase().includes(query.q.toLowerCase()))
     )
     .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt) || b.id.localeCompare(a.id));
   const end = query.offset + query.limit;

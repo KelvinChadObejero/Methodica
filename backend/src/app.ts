@@ -25,6 +25,7 @@ import { historyQuery, historyPage } from "./history.js";
 import { reportQuery, studyReport, inReport } from "./reporting.js";
 import { sessionsCsv } from "./csv.js";
 import { SessionSharing } from "./session-sharing.js";
+import { MIN_SESSION_MINUTES, validateSessionStudy } from "./study.js";
 
 class HttpError extends Error {
   constructor(
@@ -428,6 +429,12 @@ export function createApp(options: { dataFile?: string; accounts?: AccountServic
       const flowTag = text(input.flowTag, "Flow subject", 60);
       const subject = text(input.subject, "Subject", 60);
       const blocks = input.blocks === undefined ? undefined : validateStudyBlocks(input.blocks);
+      let study;
+      try {
+        study = input.study === undefined ? undefined : validateSessionStudy(input.study);
+      } catch (cause) {
+        throw new HttpError(400, (cause as Error).message);
+      }
       const execution =
         input.execution === undefined
           ? undefined
@@ -437,6 +444,7 @@ export function createApp(options: { dataFile?: string; accounts?: AccountServic
         const existing = data.sessions.find((item) => item.id === id);
         if (existing) {
           if (
+            (study !== undefined && canonical(study) !== canonical(existing.study)) ||
             (blocks !== undefined &&
               existing.blocks !== undefined &&
               canonical(blocks) !== canonical(existing.blocks)) ||
@@ -455,6 +463,11 @@ export function createApp(options: { dataFile?: string; accounts?: AccountServic
             throw new HttpError(409, "Session ID already belongs to another session.");
           return existing;
         }
+        if (durationMinutes < MIN_SESSION_MINUTES)
+          throw new HttpError(
+            400,
+            "A session needs at least 5 minutes of elapsed timer time before saving."
+          );
         if (data.sessions.length >= 5000)
           throw new HttpError(
             409,
@@ -472,6 +485,7 @@ export function createApp(options: { dataFile?: string; accounts?: AccountServic
           status: input.status as SessionLog["status"],
           ...(blocks ? { blocks } : {}),
           ...(execution ? { execution } : {}),
+          ...(study ? { study } : {}),
           hasReflection: false,
         };
         data.sessions.unshift(entry);

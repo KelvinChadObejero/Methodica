@@ -30,6 +30,7 @@ export type {
   Workspace,
   BlockExecution,
   SessionExecution,
+  SessionStudy,
 } from "../../backend/src/domain";
 
 export interface SettingsPreferences {

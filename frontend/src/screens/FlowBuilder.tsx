@@ -414,6 +414,11 @@ export default function FlowBuilder() {
                 {busy ? "Saving…" : "Save flow"}
               </button>
             </div>
+            {total < 5 && (
+              <p className="muted">
+                Add at least 5 minutes of blocks to start this flow as a study session.
+              </p>
+            )}
           </fieldset>
           {error && (
             <p className="feedback" role="alert">

@@ -11,5 +11,6 @@ data class StudySession(
     val totalMinutes: Int,
     val completedBlocks: Int,
     val totalBlocks: Int,
-    val reflectionId: String? = null
+    val reflectionId: String? = null,
+    val study: SessionStudy = SessionStudy()
 )

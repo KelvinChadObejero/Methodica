@@ -36,6 +36,10 @@ Dark mode is automatic via `prefers-color-scheme`, or forced with
 values in components — always reference the CSS variable so dark mode
 keeps working.
 
+The page background layers a soft radial indigo glow over a diagonal gradient
+using `--accent-soft`, `--bg`, and `--surface`. Keep cards opaque for readable
+text in both themes. The gradient is static and adds no motion.
+
 ## Typography
 
 - **Headings** (`h1`/`h2`/`h3`): Space Grotesk, weight 600.

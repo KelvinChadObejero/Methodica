@@ -44,7 +44,9 @@ html {
 }
 body {
   margin: 0;
-  background: var(--bg);
+  background:
+    radial-gradient(ellipse at 12% 0%, var(--accent-soft), transparent 65%),
+    linear-gradient(135deg, var(--bg) 15%, var(--surface) 55%, var(--accent-soft)) var(--bg);
   color: var(--ink);
   font-family: "Inter", system-ui, sans-serif;
 }
@@ -1351,6 +1353,64 @@ textarea {
   padding: 14px 32px;
   font-size: 15px;
 }
+.finish-session-button {
+  min-height: 56px;
+  width: min(100%, 420px);
+  font-size: 17px;
+  font-weight: 600;
+  white-space: normal;
+}
+.study-notes,
+.session-quiz {
+  margin: 20px 0;
+  padding: 24px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.study-notes summary,
+.study-detail summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.study-notes fieldset,
+.session-quiz fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.study-notes .field-label,
+.session-quiz .field-label {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0;
+}
+.study-notes textarea,
+.study-notes input,
+.session-quiz input {
+  width: 100%;
+  min-width: 0;
+}
+.study-notes textarea {
+  resize: vertical;
+}
+.material-attached {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.study-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.quiz-results {
+  margin-top: 20px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
 
 .timer-hints {
   font-size: 11.5px;
@@ -1927,18 +1987,58 @@ button:disabled {
   min-height: 0;
   min-width: 0;
 }
-.day-label { overflow-wrap: anywhere; text-align: center; }
-.snapshot-detail { margin: 12px 0; color: var(--ink-soft); overflow-wrap: anywhere; }
-.snapshot-detail summary { cursor: pointer; }
-.snapshot-detail li { margin-top: 6px; }
-.sharing-panel { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 18px; overflow-wrap: anywhere; }
-.sharing-panel input:not([type="checkbox"]) { width: 100%; margin: 8px 0 12px; }
-.sharing-panel .checkbox-label { align-items: flex-start; margin: 12px 0; }
-.sharing-review, .sharing-grant { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
-.sharing-panel h4 { font-size: 18px; margin: 0 0 12px; }
-.sharing-panel form, .sharing-review, .sharing-grant, .shared-detail { min-width: 0; }
-.shared-detail { margin-top: 24px; overflow-wrap: anywhere; }
-.shared-detail li { margin-top: 8px; }
+.day-label {
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.snapshot-detail {
+  margin: 12px 0;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+.snapshot-detail summary {
+  cursor: pointer;
+}
+.snapshot-detail li {
+  margin-top: 6px;
+}
+.sharing-panel {
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+  padding-top: 18px;
+  overflow-wrap: anywhere;
+}
+.sharing-panel input:not([type="checkbox"]) {
+  width: 100%;
+  margin: 8px 0 12px;
+}
+.sharing-panel .checkbox-label {
+  align-items: flex-start;
+  margin: 12px 0;
+}
+.sharing-review,
+.sharing-grant {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 12px;
+}
+.sharing-panel h4 {
+  font-size: 18px;
+  margin: 0 0 12px;
+}
+.sharing-panel form,
+.sharing-review,
+.sharing-grant,
+.shared-detail {
+  min-width: 0;
+}
+.shared-detail {
+  margin-top: 24px;
+  overflow-wrap: anywhere;
+}
+.shared-detail li {
+  margin-top: 8px;
+}
 .day-value,
 .day-label {
   font-size: 10px;

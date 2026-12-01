@@ -2,6 +2,9 @@ package methodica.android
 
 import methodica.android.model.BlockType
 import methodica.android.model.StudyBlock
+import methodica.android.model.StudyMaterial
+import methodica.android.model.materialQuiz
+import methodica.android.model.correctAnswer
 import methodica.android.viewmodel.MethodicaViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -47,7 +50,8 @@ class MethodicaViewModelTest {
     @Test
     fun finishSessionAndSaveReflectionRecordsSession() {
         val initialSessionCount = viewModel.sessionHistory.value.size
-        val session = viewModel.finishSession()
+        viewModel.advanceTimerBy(300)
+        val session = requireNotNull(viewModel.finishSession())
 
         assertEquals(initialSessionCount + 1, viewModel.sessionHistory.value.size)
 
@@ -73,5 +77,71 @@ class MethodicaViewModelTest {
         assertEquals("Pomodoro Technique", flow.title)
         assertTrue(flow.blocks.isNotEmpty())
         assertEquals(flow.id, viewModel.selectedFlowId.value)
+    }
+
+    @Test
+    fun minimumRejectsShortRunsAndSavedRunCannotBeDuplicated() {
+        val count = viewModel.sessionHistory.value.size
+        assertEquals(null, viewModel.finishSession())
+        viewModel.advanceTimerBy(299)
+        assertEquals(null, viewModel.finishSession())
+        assertEquals(count, viewModel.sessionHistory.value.size)
+        viewModel.advanceTimerBy(1)
+        val saved = requireNotNull(viewModel.finishSession())
+        assertEquals(5, saved.totalMinutes)
+        assertEquals(saved.id, viewModel.finishSession()?.id)
+        assertEquals(count + 1, viewModel.sessionHistory.value.size)
+    }
+
+    @Test
+    fun materialQuizStopsTimerAndSavesNotesAndAnswersOnlyOnce() {
+        val material = StudyMaterial("biology.md", "Photosynthesis converts sunlight into chemical energy in plants. Chlorophyll absorbs the light that powers this process. Mitochondria release energy through cellular respiration in cells.")
+        viewModel.updateStudy("Cell biology", "Compare the energy processes")
+        assertTrue(viewModel.attachMaterial(material))
+        val questions = materialQuiz(material.text)
+        assertEquals(3, questions.size)
+        questions.forEach { assertEquals(it.source, it.prompt.replace("______", it.answer)) }
+        assertTrue(correctAnswer(" PHOTOSYNTHESIS ", questions.first().answer))
+        viewModel.advanceTimerBy(300)
+        assertEquals(null, viewModel.finishSession())
+        assertTrue(viewModel.quizPending.value)
+        questions.forEachIndexed { index, question -> viewModel.updateQuizAnswer(index, question.answer) }
+        val saved = requireNotNull(viewModel.submitQuiz())
+        assertEquals("Cell biology", saved.study.lesson)
+        assertEquals(material, saved.study.material)
+        assertEquals(questions.map { it.answer }, saved.study.quizAnswers)
+        assertEquals(saved.id, viewModel.submitQuiz()?.id)
+    }
+
+    @Test
+    fun quizCanBeSkippedAndNoQuizAppearsWithoutMaterial() {
+        assertTrue(!viewModel.attachMaterial(StudyMaterial("empty.txt", "Title only")))
+        viewModel.updateStudy("Topic", "Notes without material")
+        viewModel.advanceTimerBy(300)
+        val notesOnly = requireNotNull(viewModel.finishSession())
+        assertTrue(!viewModel.quizPending.value)
+        assertEquals("Notes without material", notesOnly.study.notes)
+        viewModel.resetTimerForActiveFlow()
+        viewModel.attachMaterial(StudyMaterial("lesson.txt", "Photosynthesis converts sunlight into chemical energy in plants."))
+        viewModel.advanceTimerBy(300)
+        viewModel.finishSession()
+        val skipped = requireNotNull(viewModel.submitQuiz(skip = true))
+        assertNotNull(skipped.study.material)
+        assertEquals(null, skipped.study.quizAnswers)
+    }
+
+    @Test
+    fun skipsCannotMakeSessionShorterThanFiveMinutes() {
+        viewModel.saveNewFlow("Short blocks", "Biology", "", listOf(StudyBlock(title = "First", durationMinutes = 3, type = BlockType.FOCUS), StudyBlock(title = "Second", durationMinutes = 3, type = BlockType.RECALL)))
+        assertTrue(!viewModel.canSkipBlock)
+        viewModel.skipBlock()
+        assertEquals(0, viewModel.currentBlockIndex.value)
+        viewModel.advanceTimerBy(120)
+        assertTrue(viewModel.canSkipBlock)
+        viewModel.skipBlock()
+        assertEquals(1, viewModel.currentBlockIndex.value)
+        viewModel.advanceTimerBy(180)
+        assertEquals(5, viewModel.savedSession.value?.totalMinutes)
+        assertEquals(1, viewModel.savedSession.value?.completedBlocks)
     }
 }

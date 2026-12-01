@@ -4,6 +4,7 @@ import {
   validateExecution,
 } from "../../../backend/src/workspace-import";
 import type { ReflectionEntry, SessionLog, StudyFlow, StudyType, Workspace } from "../types";
+import { MIN_SESSION_MINUTES, validateSessionStudy } from "../../../backend/src/study";
 
 export const DEVICE_WORKSPACE_KEY = "methodica-device-workspace-v1";
 export const WORKSPACE_MODE_KEY = "methodica-workspace-mode";
@@ -131,6 +132,7 @@ export class DeviceWorkspace {
     )
       throw new Error("This session has invalid timing information.");
     if (input.blocks) validateStudyBlocks(input.blocks);
+    if (input.study !== undefined) input = { ...input, study: validateSessionStudy(input.study) };
     if (input.execution)
       validateExecution(
         input.execution,
@@ -152,6 +154,8 @@ export class DeviceWorkspace {
           throw new Error("Session ID already belongs to another session.");
         return existing;
       }
+      if (input.durationMinutes < MIN_SESSION_MINUTES)
+        throw new Error("A session needs at least 5 minutes of elapsed timer time before saving.");
       if (data.sessions.length >= 5000)
         throw new Error("Workspace session limit reached. Export your data before continuing.");
       const saved = { ...input, hasReflection: false };

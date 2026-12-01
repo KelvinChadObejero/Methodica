@@ -128,13 +128,22 @@ test("study journey persists flows, sessions, reflections and imports across API
     flowTitle: "Snapshot title",
     flowTag: "Biology",
     subject: "Biology",
-    startedAt: new Date(Date.now() - 180000).toISOString(),
-    durationMinutes: 2,
+    startedAt: new Date(Date.now() - 360000).toISOString(),
+    durationMinutes: 5,
     focusMinutes: 1.5,
     status: "stopped",
+    study: {
+      lesson: "Energy",
+      notes: "Compare processes",
+      material: {
+        name: "biology.txt",
+        text: "Photosynthesis converts sunlight into chemical energy in plants.",
+      },
+      quizAnswers: ["Photosynthesis"],
+    },
   };
   assert.equal(
-    (await request("/api/sessions", "POST", { ...payload, focusMinutes: 3 })).status,
+    (await request("/api/sessions", "POST", { ...payload, focusMinutes: 6 })).status,
     400
   );
   assert.equal(
@@ -144,6 +153,10 @@ test("study journey persists flows, sessions, reflections and imports across API
   assert.equal(
     (await request("/api/sessions", "POST", { ...payload, startedAt: new Date().toISOString() }))
       .status,
+    400
+  );
+  assert.equal(
+    (await request("/api/sessions", "POST", { ...payload, durationMinutes: 4.99 })).status,
     400
   );
   assert.equal((await request("/api/sessions", "POST", payload)).status, 201);
@@ -188,6 +201,25 @@ test("study journey persists flows, sessions, reflections and imports across API
   assert.equal(sessions.length, 1);
   assert.equal(sessions[0].reflection?.notes, "Recall exposed a gap.");
   assert.equal(sessions[0].hasReflection, true);
+  assert.deepEqual(sessions[0].study, payload.study);
+  assert.equal(
+    (
+      await request("/api/sessions", "POST", {
+        ...payload,
+        study: { ...payload.study, quizAnswers: [] },
+      })
+    ).status,
+    400
+  );
+  assert.equal(
+    (
+      await request("/api/sessions", "POST", {
+        ...payload,
+        study: { ...payload.study, notes: "Changed" },
+      })
+    ).status,
+    409
+  );
   assert.equal((await request(`/api/flows/${flow.id}`, "DELETE")).status, 204);
   assert.equal((await request("/api/sessions")).body[0].flowTitle, "Snapshot title");
 

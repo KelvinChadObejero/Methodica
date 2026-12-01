@@ -1,4 +1,5 @@
-import type { SessionExecution, StudyFlow } from "../types";
+import type { SessionExecution, SessionStudy, StudyFlow } from "../types";
+import { MIN_SESSION_MINUTES, validateSessionStudy } from "../../../backend/src/study";
 
 export interface TimerRun {
   id: string;
@@ -13,6 +14,30 @@ export interface TimerRun {
   skipped: boolean;
   execution?: SessionExecution;
   recovered?: boolean;
+  study?: SessionStudy;
+  quizDraft?: string[];
+  quizSkipped?: boolean;
+}
+
+export function canStartRun(run: TimerRun) {
+  return (
+    run.flow.blocks.reduce((sum, block) => sum + block.durationMinutes, 0) >= MIN_SESSION_MINUTES
+  );
+}
+export function canFinishRun(run: TimerRun, now: number, autoStartBreaks = true) {
+  return tick(run, now, autoStartBreaks).elapsedMs >= MIN_SESSION_MINUTES * 60000;
+}
+export function canSkipRunBlock(run: TimerRun, now: number, autoStartBreaks = true) {
+  const current = tick(run, now, autoStartBreaks);
+  return (
+    !current.completed &&
+    current.blockIndex < current.flow.blocks.length - 1 &&
+    current.elapsedMs +
+      current.flow.blocks
+        .slice(current.blockIndex + 1)
+        .reduce((sum, block) => sum + block.durationMinutes * 60000, 0) >=
+      MIN_SESSION_MINUTES * 60000
+  );
 }
 
 export function newRun(flow: StudyFlow): TimerRun {
@@ -197,6 +222,21 @@ export function recoverRun(value: unknown): TimerRun | null {
     )
       return null;
   }
+  if (run.study !== undefined) {
+    try {
+      run.study = validateSessionStudy(run.study);
+    } catch {
+      return null;
+    }
+  }
+  if (
+    (run.quizSkipped !== undefined && typeof run.quizSkipped !== "boolean") ||
+    (run.quizDraft !== undefined &&
+      (!Array.isArray(run.quizDraft) ||
+        run.quizDraft.length > 3 ||
+        !run.quizDraft.every((answer) => typeof answer === "string" && answer.length <= 120)))
+  )
+    return null;
   // Do not credit uncertain time while the page was closed or reloaded.
   return { ...run, deadline: null, recovered: !run.completed };
 }

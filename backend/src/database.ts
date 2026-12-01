@@ -4,6 +4,7 @@ import { PrismaClient, Prisma } from "./generated/prisma/client.js";
 import type {
   StudyBlock,
   SessionExecution,
+  SessionStudy,
   SessionLog,
   StudyFlow,
   StudyFlowTemplate,
@@ -114,6 +115,7 @@ export function sessionFromRow(
     ...(row.timingSource === "legacy-estimate" ? { timingSource: "legacy-estimate" as const } : {}),
     ...(row.blocks === null ? {} : { blocks: row.blocks as unknown as StudyBlock[] }),
     ...(row.execution === null ? {} : { execution: row.execution as unknown as SessionExecution }),
+    ...(row.study === null ? {} : { study: row.study as unknown as SessionStudy }),
     hasReflection: row.log !== null,
     ...(row.log
       ? {
@@ -146,6 +148,7 @@ function sessionRecord(session: SessionLog, position: number) {
     execution: session.execution
       ? (session.execution as unknown as Prisma.InputJsonValue)
       : Prisma.DbNull,
+    study: session.study ? (session.study as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
   };
 }
 
@@ -379,6 +382,8 @@ export class AccountWorkspace implements WorkspaceStore {
                 { flowTitle: { contains: search, mode: "insensitive" } },
                 { subject: { contains: search, mode: "insensitive" } },
                 { log: { is: { notes: { contains: search, mode: "insensitive" } } } },
+                { study: { path: ["lesson"], string_contains: search, mode: "insensitive" } },
+                { study: { path: ["notes"], string_contains: search, mode: "insensitive" } },
               ],
             }
           : {}),
@@ -516,6 +521,8 @@ export class AccountWorkspace implements WorkspaceStore {
           session.blocks = old.blocks as unknown as StudyBlock[];
         if (session.execution === undefined && old.execution !== null)
           session.execution = old.execution as unknown as SessionExecution;
+        if (session.study === undefined && old.study !== null)
+          session.study = old.study as unknown as SessionStudy;
         if (session.timingSource === undefined && old.timingSource === "legacy-estimate")
           session.timingSource = "legacy-estimate";
       }

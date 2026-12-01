@@ -15,6 +15,12 @@ import methodica.android.model.StudyBlock
 import methodica.android.model.StudyFlow
 import methodica.android.model.StudySession
 import methodica.android.model.StudyType
+import methodica.android.model.SessionStudy
+import methodica.android.model.SessionArchive
+import methodica.android.model.StudyMaterial
+import methodica.android.model.MIN_SESSION_SECONDS
+import methodica.android.model.MAX_MATERIAL_BYTES
+import methodica.android.model.materialQuiz
 import java.util.UUID
 
 class MethodicaViewModel : ViewModel() {
@@ -84,6 +90,83 @@ class MethodicaViewModel : ViewModel() {
 
     private val _timerCompleted = MutableStateFlow(false)
     val timerCompleted: StateFlow<Boolean> = _timerCompleted.asStateFlow()
+
+    private val _study = MutableStateFlow(SessionStudy())
+    val study: StateFlow<SessionStudy> = _study.asStateFlow()
+    private val _quizPending = MutableStateFlow(false)
+    val quizPending: StateFlow<Boolean> = _quizPending.asStateFlow()
+    private val _quizDraft = MutableStateFlow<List<String>>(emptyList())
+    val quizDraft: StateFlow<List<String>> = _quizDraft.asStateFlow()
+    private val _savedSession = MutableStateFlow<StudySession?>(null)
+    val savedSession: StateFlow<StudySession?> = _savedSession.asStateFlow()
+    private var quizDecided = false
+    private var startedAt: Long? = null
+    private var completedBlockCount = 0
+    private var archive: SessionArchive? = null
+    private var archiveReady = true
+    private val _saveError = MutableStateFlow("")
+    val saveError: StateFlow<String> = _saveError.asStateFlow()
+
+    fun attachArchive(store: SessionArchive) {
+        if (archive != null) return
+        archive = store
+        try {
+            store.read()?.let { (sessions, reflections) ->
+                _sessionHistory.value = sessions
+                _reflections.value = reflections
+            }
+        } catch (_: Exception) {
+            archiveReady = false
+            _saveError.value = "Saved sessions could not be read. Existing device data has been preserved."
+        }
+    }
+
+    private fun persist(sessions: List<StudySession>, reflections: List<Reflection>): Boolean {
+        if (!archiveReady) return false
+        return try {
+            if (archive?.write(sessions, reflections) == false) error("Storage write failed")
+            _saveError.value = ""
+            true
+        } catch (_: Exception) {
+            _saveError.value = "Your session could not be saved on this device. Keep the app open and try saving again."
+            false
+        }
+    }
+
+    val canSkipBlock: Boolean
+        get() {
+            val flow = activeFlow ?: return false
+            return !_timerCompleted.value && _currentBlockIndex.value < flow.blocks.lastIndex &&
+                _elapsedStudySeconds.value + _elapsedBreakSeconds.value + flow.blocks.drop(_currentBlockIndex.value + 1).sumOf { it.durationMinutes * 60 } >= MIN_SESSION_SECONDS
+        }
+
+    fun updateStudy(lesson: String, notes: String) {
+        if (!_timerCompleted.value && lesson.length <= 120 && notes.length <= 5000)
+            _study.value = _study.value.copy(lesson = lesson, notes = notes)
+    }
+
+    fun attachMaterial(material: StudyMaterial?): Boolean {
+        if (_timerCompleted.value) return false
+        if (material != null && (material.name.length > 255 || material.text.length > 50000 || material.text.toByteArray(Charsets.UTF_8).size > MAX_MATERIAL_BYTES || material.text.contains('\u0000') || materialQuiz(material.text).isEmpty())) return false
+        _study.value = _study.value.copy(material = material, quizAnswers = null)
+        _quizDraft.value = emptyList()
+        return true
+    }
+
+    fun updateQuizAnswer(index: Int, answer: String) {
+        val questions = _study.value.material?.let { materialQuiz(it.text) } ?: return
+        if (!_quizPending.value || index !in questions.indices || answer.length > 120) return
+        _quizDraft.value = questions.indices.map { if (it == index) answer else _quizDraft.value.getOrElse(it) { "" } }
+    }
+
+    fun submitQuiz(skip: Boolean = false): StudySession? {
+        if (!_quizPending.value) return _savedSession.value
+        val questions = materialQuiz(_study.value.material?.text ?: return null)
+        _study.value = _study.value.copy(quizAnswers = if (skip) null else questions.indices.map { _quizDraft.value.getOrElse(it) { "" } })
+        quizDecided = true
+        _quizPending.value = false
+        return finishSession()
+    }
 
     // History and Reflections
     private val defaultSessions = listOf(
@@ -163,6 +246,13 @@ class MethodicaViewModel : ViewModel() {
         _elapsedStudySeconds.value = 0
         _elapsedBreakSeconds.value = 0
         _timerCompleted.value = false
+        _study.value = SessionStudy()
+        _quizPending.value = false
+        _quizDraft.value = emptyList()
+        _savedSession.value = null
+        quizDecided = false
+        startedAt = null
+        completedBlockCount = 0
 
         val currentFlow = activeFlow
         if (currentFlow != null && currentFlow.blocks.isNotEmpty()) {
@@ -173,27 +263,15 @@ class MethodicaViewModel : ViewModel() {
     }
 
     fun startTimer() {
-        if (_isTimerRunning.value) return
+        if (_isTimerRunning.value || _timerCompleted.value || (activeFlow?.totalMinutes ?: 0) < 5) return
+        if (startedAt == null) startedAt = System.currentTimeMillis()
         _isTimerRunning.value = true
         _timerCompleted.value = false
 
         timerJob = viewModelScope.launch {
             while (_isTimerRunning.value && _remainingSeconds.value > 0) {
                 delay(1000L)
-                _remainingSeconds.value -= 1
-
-                val currentBlock = activeFlow?.blocks?.getOrNull(_currentBlockIndex.value)
-                if (currentBlock != null) {
-                    if (currentBlock.type == BlockType.FOCUS || currentBlock.type == BlockType.RECALL) {
-                        _elapsedStudySeconds.value += 1
-                    } else {
-                        _elapsedBreakSeconds.value += 1
-                    }
-                }
-
-                if (_remainingSeconds.value <= 0) {
-                    advanceToNextBlockOrFinish()
-                }
+                advanceTimerBy(1)
             }
         }
     }
@@ -204,10 +282,35 @@ class MethodicaViewModel : ViewModel() {
     }
 
     fun skipBlock() {
+        if (!canSkipBlock) return
         advanceToNextBlockOrFinish()
     }
 
+    internal fun advanceTimerBy(seconds: Int) {
+        var remaining = seconds.coerceAtLeast(0)
+        val flow = activeFlow ?: return
+        while (remaining > 0 && !_timerCompleted.value) {
+            val block = flow.blocks.getOrNull(_currentBlockIndex.value) ?: return
+            val elapsed = minOf(remaining, _remainingSeconds.value)
+            _remainingSeconds.value -= elapsed
+            remaining -= elapsed
+            if (block.type == BlockType.FOCUS || block.type == BlockType.RECALL) _elapsedStudySeconds.value += elapsed
+            else _elapsedBreakSeconds.value += elapsed
+            if (_remainingSeconds.value == 0) {
+                completedBlockCount += 1
+                if (_currentBlockIndex.value < flow.blocks.lastIndex) {
+                    _currentBlockIndex.value += 1
+                    _remainingSeconds.value = flow.blocks[_currentBlockIndex.value].durationMinutes * 60
+                } else {
+                    _timerCompleted.value = true
+                    finishSession()
+                }
+            }
+        }
+    }
+
     private fun advanceToNextBlockOrFinish() {
+        val wasRunning = _isTimerRunning.value
         timerJob?.cancel()
         _isTimerRunning.value = false
         val currentFlow = activeFlow ?: return
@@ -216,7 +319,7 @@ class MethodicaViewModel : ViewModel() {
         if (nextIdx < currentFlow.blocks.size) {
             _currentBlockIndex.value = nextIdx
             _remainingSeconds.value = currentFlow.blocks[nextIdx].durationMinutes * 60
-            startTimer()
+            if (wasRunning) startTimer()
         } else {
             // Session finished!
             _timerCompleted.value = true
@@ -224,25 +327,36 @@ class MethodicaViewModel : ViewModel() {
         }
     }
 
-    fun finishSession(): StudySession {
-        pauseTimer()
+    fun finishSession(): StudySession? {
+        _savedSession.value?.let { return it }
         val currentFlow = activeFlow ?: defaultFlows.first()
         val totalSec = _elapsedStudySeconds.value + _elapsedBreakSeconds.value
-        val totalMins = maxOf(1, totalSec / 60)
+        if (totalSec < MIN_SESSION_SECONDS) return null
+        pauseTimer()
+        _timerCompleted.value = true
+        if (_study.value.material != null && !quizDecided) {
+            _quizPending.value = true
+            return null
+        }
+        val totalMins = totalSec / 60
 
         val newSession = StudySession(
             id = UUID.randomUUID().toString(),
             flowId = currentFlow.id,
             flowTitle = currentFlow.title,
             subject = currentFlow.subject,
-            startTimeMillis = System.currentTimeMillis(),
+            startTimeMillis = startedAt ?: (System.currentTimeMillis() - totalSec * 1000L),
             totalMinutes = totalMins,
-            completedBlocks = _currentBlockIndex.value + 1,
-            totalBlocks = currentFlow.blocks.size
+            completedBlocks = completedBlockCount,
+            totalBlocks = currentFlow.blocks.size,
+            study = _study.value
         )
 
-        _sessionHistory.value = listOf(newSession) + _sessionHistory.value
+        val sessions = listOf(newSession) + _sessionHistory.value
+        if (!persist(sessions, _reflections.value)) return null
+        _sessionHistory.value = sessions
         _pendingReflectionSession.value = newSession
+        _savedSession.value = newSession
         return newSession
     }
 
@@ -251,7 +365,7 @@ class MethodicaViewModel : ViewModel() {
         comprehensionScore: Int,
         fatigueScore: Int,
         notes: String
-    ) {
+    ): Boolean {
         val session = _sessionHistory.value.find { it.id == sessionId }
         val flowTitle = session?.flowTitle ?: "Study Session"
         val subject = session?.subject ?: "General"
@@ -267,16 +381,18 @@ class MethodicaViewModel : ViewModel() {
             notes = notes
         )
 
-        _reflections.value = listOf(reflection) + _reflections.value
-
-        // Update session with reflectionId
-        _sessionHistory.value = _sessionHistory.value.map {
+        val reflections = listOf(reflection) + _reflections.value.filter { it.sessionId != sessionId }
+        val sessions = _sessionHistory.value.map {
             if (it.id == sessionId) it.copy(reflectionId = reflection.id) else it
         }
+        if (!persist(sessions, reflections)) return false
+        _reflections.value = reflections
+        _sessionHistory.value = sessions
 
         if (_pendingReflectionSession.value?.id == sessionId) {
             _pendingReflectionSession.value = null
         }
+        return true
     }
 
     fun saveNewFlow(title: String, subject: String, description: String, blocks: List<StudyBlock>): StudyFlow {

@@ -1,6 +1,7 @@
 package methodica.android.ui.screens
 
 import androidx.compose.foundation.background
+import methodica.android.theme.methodicaBackground
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,13 +54,15 @@ fun HistoryScreen(
     val filteredSessions = sessions.filter { session ->
         searchQuery.isBlank() ||
                 session.flowTitle.contains(searchQuery, ignoreCase = true) ||
-                session.subject.contains(searchQuery, ignoreCase = true)
+                session.subject.contains(searchQuery, ignoreCase = true) ||
+                session.study.lesson.contains(searchQuery, ignoreCase = true) ||
+                session.study.notes.contains(searchQuery, ignoreCase = true)
     }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(methodicaBackground())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -137,6 +141,8 @@ fun HistoryScreen(
             }
         } else {
             items(filteredSessions) { session ->
+                var showNotes by remember(session.id) { mutableStateOf(false) }
+                var showMaterial by remember(session.id) { mutableStateOf(false) }
                 val reflection = reflections.find { it.sessionId == session.id }
                 val dateFormat = SimpleDateFormat("MMM dd, yyyy · HH:mm", Locale.getDefault())
                 val dateStr = dateFormat.format(Date(session.startTimeMillis))
@@ -188,6 +194,18 @@ fun HistoryScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
+                        if (session.study.lesson.isNotBlank() || session.study.notes.isNotBlank() || session.study.material != null) {
+                            TextButton(onClick = { showNotes = !showNotes }) { Text(if (showNotes) "Hide lesson notes & material" else "View lesson notes & material") }
+                            if (showNotes) {
+                                Text(session.study.lesson, style = MaterialTheme.typography.titleMedium)
+                                Text(session.study.notes.ifBlank { "No study notes added." })
+                                session.study.material?.let { material ->
+                                    TextButton(onClick = { showMaterial = !showMaterial }) { Text("Study material: ${material.name}") }
+                                    if (showMaterial) Text(material.text)
+                                }
+                                StudyQuizResults(session.study)
+                            }
+                        }
                         if (reflection != null) {
                             Spacer(modifier = Modifier.height(12.dp))
 

@@ -175,6 +175,7 @@ model StudySession {
   timingSource    String?
   blocks          Json?
   execution       Json?
+  study           Json?
   shares          SessionShare[]
   log             SessionLog?
 

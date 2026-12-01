@@ -118,7 +118,7 @@ test(
       const flowInput = {
         title: "Alice private flow",
         tag: "Biology",
-        blocks: [{ title: "Recall", type: "recall", durationMinutes: 1 }],
+        blocks: [{ title: "Recall", type: "recall", durationMinutes: 5 }],
       };
       const flow = await request("/flows", "POST", flowInput, firstCookie);
       assert.equal(flow.status, 201);
@@ -134,20 +134,29 @@ test(
       );
       const sessionInput = {
         id: "alice-session",
+        study: {
+          lesson: "Energy",
+          notes: "Private lesson notes",
+          material: {
+            name: "biology.txt",
+            text: "Photosynthesis converts sunlight into chemical energy in plants.",
+          },
+          quizAnswers: ["Photosynthesis"],
+        },
         flowId: flow.body.id,
         flowTitle: flow.body.title,
         flowTag: "Biology",
         subject: "Biology",
-        startedAt: new Date(Date.now() - 120000).toISOString(),
-        durationMinutes: 1,
-        focusMinutes: 1,
+        startedAt: new Date(Date.now() - 360000).toISOString(),
+        durationMinutes: 5,
+        focusMinutes: 5,
         blocks: flow.body.blocks,
         execution: {
           version: 1,
-          blocks: [{ blockId: flow.body.blocks[0].id, elapsedMs: 60000, outcome: "completed" }],
+          blocks: [{ blockId: flow.body.blocks[0].id, elapsedMs: 300000, outcome: "completed" }],
           events: [
             { blockId: flow.body.blocks[0].id, type: "started", atMs: 0 },
-            { blockId: flow.body.blocks[0].id, type: "completed", atMs: 60000 },
+            { blockId: flow.body.blocks[0].id, type: "completed", atMs: 300000 },
           ],
         },
         status: "completed",
@@ -166,6 +175,11 @@ test(
       const recorded = await request("/sessions/alice-session", "GET", undefined, firstCookie);
       assert.deepEqual(recorded.body.blocks, flow.body.blocks);
       assert.deepEqual(recorded.body.execution, sessionInput.execution);
+      assert.deepEqual(recorded.body.study, sessionInput.study);
+      assert.equal(
+        (await request("/sessions/page?q=lesson", "GET", undefined, firstCookie)).body.total,
+        1
+      );
       assert.equal(
         (
           await request(
@@ -209,7 +223,7 @@ test(
         firstCookie
       );
       assert.equal(report.status, 200, JSON.stringify(report.body));
-      assert.equal(report.body.focusMinutes, 1);
+      assert.equal(report.body.focusMinutes, 5);
       assert.equal(report.body.count, 1);
       const reportParams = new URLSearchParams({
         days: "7",
@@ -824,20 +838,28 @@ test(
           {
             title: "Private source library",
             tag: "Physics",
-            blocks: [{ title: "Private planned recall", type: "recall", durationMinutes: 1 }],
+            blocks: [{ title: "Private planned recall", type: "recall", durationMinutes: 5 }],
           },
           owner.cookie
         )
       ).body;
       const session = {
         id: "sharing-private-session",
+        study: {
+          lesson: "Private topic",
+          notes: "Lesson notes remain private",
+          material: {
+            name: "private.txt",
+            text: "Acceleration describes how velocity changes over time in motion.",
+          },
+        },
         flowId: flow.id,
         flowTitle: "Historical private session",
         flowTag: "Physics",
         subject: "Physics",
-        startedAt: new Date(Date.now() - 120000).toISOString(),
-        durationMinutes: 1,
-        focusMinutes: 1,
+        startedAt: new Date(Date.now() - 360000).toISOString(),
+        durationMinutes: 5,
+        focusMinutes: 5,
         status: "completed",
         blocks: flow.blocks,
       };
@@ -954,6 +976,7 @@ test(
       );
       detail = await request(`/shared-sessions/${shareId}`, "GET", undefined, mentor.cookie);
       assert.equal(detail.body.session.reflection.notes, "Updated explicitly shared notes");
+      assert.equal(detail.body.session.study, undefined);
       assert.equal(
         (await request(`${path}/${shareId}`, "PUT", { includeReflection: false }, owner.cookie))
           .status,
