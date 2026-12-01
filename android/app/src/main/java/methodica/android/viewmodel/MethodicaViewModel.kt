@@ -21,6 +21,7 @@ import methodica.android.model.StudyMaterial
 import methodica.android.model.MIN_SESSION_SECONDS
 import methodica.android.model.MAX_MATERIAL_BYTES
 import methodica.android.model.materialQuiz
+import methodica.android.model.flowValidationError
 import java.util.UUID
 
 class MethodicaViewModel : ViewModel() {
@@ -104,12 +105,23 @@ class MethodicaViewModel : ViewModel() {
     private var completedBlockCount = 0
     private var archive: SessionArchive? = null
     private var archiveReady = true
+    private var flowArchiveReady = true
     private val _saveError = MutableStateFlow("")
     val saveError: StateFlow<String> = _saveError.asStateFlow()
 
     fun attachArchive(store: SessionArchive) {
         if (archive != null) return
         archive = store
+        try {
+            store.readFlows()?.let { flows ->
+                _flows.value = flows
+                _selectedFlowId.value = flows.firstOrNull()?.id
+                resetTimerForActiveFlow()
+            }
+        } catch (_: Exception) {
+            flowArchiveReady = false
+            _saveError.value = "Saved flows could not be read. Existing device data has been preserved."
+        }
         try {
             store.read()?.let { (sessions, reflections) ->
                 _sessionHistory.value = sessions
@@ -129,6 +141,18 @@ class MethodicaViewModel : ViewModel() {
             true
         } catch (_: Exception) {
             _saveError.value = "Your session could not be saved on this device. Keep the app open and try saving again."
+            false
+        }
+    }
+
+    private fun persistFlows(flows: List<StudyFlow>): Boolean {
+        if (!flowArchiveReady) return false
+        return try {
+            if (archive?.writeFlows(flows) == false) error("Storage write failed")
+            _saveError.value = ""
+            true
+        } catch (_: Exception) {
+            _saveError.value = "Your flow changes could not be saved on this device. Please try again."
             false
         }
     }
@@ -395,7 +419,8 @@ class MethodicaViewModel : ViewModel() {
         return true
     }
 
-    fun saveNewFlow(title: String, subject: String, description: String, blocks: List<StudyBlock>): StudyFlow {
+    fun saveNewFlow(title: String, subject: String, description: String, blocks: List<StudyBlock>): StudyFlow? {
+        require(flowValidationError(blocks) == null) { flowValidationError(blocks)!! }
         val newFlow = StudyFlow(
             id = UUID.randomUUID().toString(),
             title = title.ifBlank { "Custom Flow" },
@@ -403,28 +428,36 @@ class MethodicaViewModel : ViewModel() {
             description = description,
             blocks = blocks
         )
+        if (!persistFlows(_flows.value + newFlow)) return null
         _flows.value = _flows.value + newFlow
         selectFlow(newFlow.id)
         return newFlow
     }
 
-    fun updateFlow(flow: StudyFlow) {
-        _flows.value = _flows.value.map { if (it.id == flow.id) flow else it }
+    fun updateFlow(flow: StudyFlow): Boolean {
+        require(flowValidationError(flow.blocks) == null) { flowValidationError(flow.blocks)!! }
+        if (_flows.value.none { it.id == flow.id }) return false
+        val flows = _flows.value.map { if (it.id == flow.id) flow else it }
+        if (!persistFlows(flows)) return false
+        _flows.value = flows
         if (_selectedFlowId.value == flow.id) {
             resetTimerForActiveFlow()
         }
+        return true
     }
 
-    fun deleteFlow(flowId: String) {
-        if (_flows.value.size <= 1) return // Keep at least one flow
-        _flows.value = _flows.value.filter { it.id != flowId }
+    fun deleteFlow(flowId: String): Boolean {
+        val flows = _flows.value.filter { it.id != flowId }
+        if (!persistFlows(flows)) return false
+        _flows.value = flows
         if (_selectedFlowId.value == flowId) {
-            _selectedFlowId.value = _flows.value.first().id
+            _selectedFlowId.value = _flows.value.firstOrNull()?.id
             resetTimerForActiveFlow()
         }
+        return true
     }
 
-    fun loadTechniqueAsFlow(technique: StudyType): StudyFlow {
+    fun loadTechniqueAsFlow(technique: StudyType): StudyFlow? {
         val newFlow = StudyFlow(
             id = UUID.randomUUID().toString(),
             title = technique.name,
@@ -433,12 +466,13 @@ class MethodicaViewModel : ViewModel() {
             blocks = technique.starterBlocks.map { it.copy(id = UUID.randomUUID().toString()) },
             isTemplate = true
         )
+        if (!persistFlows(_flows.value + newFlow)) return null
         _flows.value = _flows.value + newFlow
         selectFlow(newFlow.id)
         return newFlow
     }
 
-    fun importCommunityFlow(title: String, subject: String, blocks: List<StudyBlock>): StudyFlow {
+    fun importCommunityFlow(title: String, subject: String, blocks: List<StudyBlock>): StudyFlow? {
         val imported = StudyFlow(
             id = UUID.randomUUID().toString(),
             title = title,
@@ -446,6 +480,7 @@ class MethodicaViewModel : ViewModel() {
             description = "Imported from Community Hub",
             blocks = blocks
         )
+        if (!persistFlows(_flows.value + imported)) return null
         _flows.value = _flows.value + imported
         selectFlow(imported.id)
         return imported

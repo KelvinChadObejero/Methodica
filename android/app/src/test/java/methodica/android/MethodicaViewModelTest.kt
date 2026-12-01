@@ -35,12 +35,12 @@ class MethodicaViewModelTest {
             StudyBlock(title = "Focus 1", durationMinutes = 20, type = BlockType.FOCUS),
             StudyBlock(title = "Break 1", durationMinutes = 5, type = BlockType.SHORT_BREAK)
         )
-        val created = viewModel.saveNewFlow(
+        val created = requireNotNull(viewModel.saveNewFlow(
             title = "Organic Chemistry Sprint",
             subject = "Chemistry",
             description = "Reaction mechanisms focus",
             blocks = blocks
-        )
+        ))
 
         assertEquals(initialCount + 1, viewModel.flows.value.size)
         assertEquals(created.id, viewModel.selectedFlowId.value)
@@ -72,7 +72,7 @@ class MethodicaViewModelTest {
     @Test
     fun loadTechniqueAsFlowCreatesValidFlow() {
         val technique = viewModel.techniques.first { it.id == "pomodoro" }
-        val flow = viewModel.loadTechniqueAsFlow(technique)
+        val flow = requireNotNull(viewModel.loadTechniqueAsFlow(technique))
 
         assertEquals("Pomodoro Technique", flow.title)
         assertTrue(flow.blocks.isNotEmpty())
@@ -143,5 +143,32 @@ class MethodicaViewModelTest {
         viewModel.advanceTimerBy(180)
         assertEquals(5, viewModel.savedSession.value?.totalMinutes)
         assertEquals(1, viewModel.savedSession.value?.completedBlocks)
+    }
+
+    @Test
+    fun shortFlowsCannotBeCreatedOrUpdatedAndFiveMinutesIsValid() {
+        val count = viewModel.flows.value.size
+        val blocks = listOf(StudyBlock(title = "Practice", durationMinutes = 4, type = BlockType.FOCUS))
+        assertTrue(runCatching { viewModel.saveNewFlow("Too short", "Biology", "", blocks) }.isFailure)
+        assertEquals(count, viewModel.flows.value.size)
+        val valid = requireNotNull(viewModel.saveNewFlow("Five minutes", "Biology", "", listOf(blocks.first().copy(durationMinutes = 5))))
+        assertEquals(5, valid.totalMinutes)
+        assertTrue(runCatching { viewModel.updateFlow(valid.copy(blocks = blocks)) }.isFailure)
+        assertEquals(5, viewModel.flows.value.last().totalMinutes)
+    }
+
+    @Test
+    fun deletingFlowsPreservesHistoryAndAllowsAnEmptyLibrary() {
+        viewModel.advanceTimerBy(300)
+        val saved = requireNotNull(viewModel.finishSession())
+        val history = viewModel.sessionHistory.value
+        viewModel.flows.value.toList().forEach { assertTrue(viewModel.deleteFlow(it.id)) }
+        assertTrue(viewModel.flows.value.isEmpty())
+        assertEquals(null, viewModel.activeFlow)
+        assertEquals(null, viewModel.selectedFlowId.value)
+        assertEquals(history, viewModel.sessionHistory.value)
+        assertTrue(viewModel.sessionHistory.value.any { it.id == saved.id })
+        val newFlow = requireNotNull(viewModel.saveNewFlow("Fresh flow", "Biology", "", listOf(StudyBlock(title = "Recall", durationMinutes = 5, type = BlockType.RECALL))))
+        assertEquals(newFlow.id, viewModel.activeFlow?.id)
     }
 }

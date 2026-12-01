@@ -27,6 +27,11 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import methodica.android.model.flowValidationError
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -56,16 +61,15 @@ import methodica.android.theme.ColorBreakBlock
 import methodica.android.theme.ColorFocusBlock
 import methodica.android.theme.ColorLongBreakBlock
 import methodica.android.theme.ColorRecallBlock
-import java.util.UUID
 
 @Composable
 fun FlowBuilderScreen(
     flows: List<StudyFlow>,
     activeFlow: StudyFlow?,
     onSelectFlow: (String) -> Unit,
-    onSaveFlow: (StudyFlow) -> Unit,
-    onCreateNewFlow: (String, String, String, List<StudyBlock>) -> Unit,
-    onDeleteFlow: (String) -> Unit,
+    onSaveFlow: (StudyFlow) -> Boolean,
+    onCreateNewFlow: (String, String, String, List<StudyBlock>) -> StudyFlow?,
+    onDeleteFlow: (String) -> Boolean,
     onStartTimerWithFlow: (StudyFlow) -> Unit
 ) {
     var title by remember(activeFlow) { mutableStateOf(activeFlow?.title ?: "") }
@@ -73,6 +77,22 @@ fun FlowBuilderScreen(
     var description by remember(activeFlow) { mutableStateOf(activeFlow?.description ?: "") }
     var blocks by remember(activeFlow) { mutableStateOf(activeFlow?.blocks ?: emptyList()) }
 
+    var isNew by remember(activeFlow) { mutableStateOf(activeFlow == null) }
+    var pendingDelete by remember { mutableStateOf<StudyFlow?>(null) }
+    val validationError = flowValidationError(blocks)
+    fun saveDraft(): StudyFlow? {
+        if (validationError != null) return null
+        if (isNew) return onCreateNewFlow(title, subject, description, blocks)
+        val updated = StudyFlow(id = activeFlow?.id ?: return null, title = title.ifBlank { "Custom Flow" }, subject = subject.ifBlank { "General" }, description = description, blocks = blocks)
+        return if (onSaveFlow(updated)) updated else null
+    }
+    pendingDelete?.let { flow ->
+        AlertDialog(onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete '${flow.title}'?") },
+            text = { Text("Saved session history will stay." + if (activeFlow?.id == flow.id) " This will also reset its current timer and unsaved lesson notes." else "") },
+            confirmButton = { TextButton(onClick = { if (onDeleteFlow(flow.id)) pendingDelete = null }) { Text("Delete flow") } },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } })
+    }
     val totalMinutes = blocks.sumOf { it.durationMinutes }
     val focusMinutes = blocks.filter { it.type == BlockType.FOCUS || it.type == BlockType.RECALL }.sumOf { it.durationMinutes }
 
@@ -83,6 +103,27 @@ fun FlowBuilderScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        item {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Your saved flows (${flows.size})", style = MaterialTheme.typography.titleLarge)
+                    if (flows.isEmpty()) Text("No saved flows yet. Create a new flow below.")
+                    flows.forEach { flow ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = {
+                                onSelectFlow(flow.id)
+                                title = flow.title
+                                subject = flow.subject
+                                description = flow.description
+                                blocks = flow.blocks
+                                isNew = false
+                            }, modifier = Modifier.weight(1f)) { Text("${flow.title} - ${flow.totalMinutes} min") }
+                            OutlinedButton(onClick = { pendingDelete = flow }, modifier = Modifier.semantics { contentDescription = "Delete ${flow.title}" }) { Text("Delete") }
+                        }
+                    }
+                }
+            }
+        }
         // Top Header & Selector
         item {
             Card(
@@ -104,6 +145,7 @@ fun FlowBuilderScreen(
                         )
                         OutlinedButton(
                             onClick = {
+                                isNew = true
                                 title = "New Custom Flow"
                                 subject = "General"
                                 description = ""
@@ -184,43 +226,21 @@ fun FlowBuilderScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Button(
-                    onClick = {
-                        val currentId = activeFlow?.id ?: UUID.randomUUID().toString()
-                        val updated = StudyFlow(
-                            id = currentId,
-                            title = title.ifBlank { "Custom Flow" },
-                            subject = subject.ifBlank { "General" },
-                            description = description,
-                            blocks = blocks
-                        )
-                        if (flows.any { it.id == currentId }) {
-                            onSaveFlow(updated)
-                        } else {
-                            onCreateNewFlow(title, subject, description, blocks)
-                        }
-                    },
+                    onClick = { saveDraft() },
+                    enabled = validationError == null,
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.primary),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, if (validationError == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Default.Save, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.Default.Save, contentDescription = null)
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Save Flow", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    Text("Save Flow", fontWeight = FontWeight.Bold)
                 }
 
                 Button(
-                    onClick = {
-                        val updated = StudyFlow(
-                            id = activeFlow?.id ?: UUID.randomUUID().toString(),
-                            title = title.ifBlank { "Custom Flow" },
-                            subject = subject.ifBlank { "General" },
-                            description = description,
-                            blocks = blocks
-                        )
-                        onSaveFlow(updated)
-                        onStartTimerWithFlow(updated)
-                    },
+                    onClick = { saveDraft()?.let(onStartTimerWithFlow) },
+                    enabled = validationError == null,
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     modifier = Modifier.weight(1f)
@@ -232,6 +252,9 @@ fun FlowBuilderScreen(
             }
         }
 
+        if (validationError != null) item {
+            Text(validationError, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 8.dp))
+        }
         // Section Title: Sequence Blocks
         item {
             Row(

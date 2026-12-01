@@ -6,6 +6,24 @@ import org.json.JSONObject
 
 // Keep native session notes and uploaded text in this app's private storage.
 class SessionArchive(private val preferences: SharedPreferences) {
+    fun readFlows(): List<StudyFlow>? {
+        val raw = preferences.getString("flows-v1", null) ?: return null
+        val root = JSONObject(raw)
+        require(root.getInt("version") == 1)
+        return root.getJSONArray("flows").objects().map { row ->
+            StudyFlow(id = row.getString("id"), title = row.getString("title"), subject = row.getString("subject"), description = row.getString("description"), isTemplate = row.optBoolean("isTemplate"),
+                blocks = row.getJSONArray("blocks").objects().map { block -> StudyBlock(id = block.getString("id"), title = block.getString("title"), durationMinutes = block.getInt("durationMinutes"), type = BlockType.valueOf(block.getString("type"))) })
+        }
+    }
+
+    fun writeFlows(flows: List<StudyFlow>): Boolean {
+        val root = JSONObject().put("version", 1).put("flows", JSONArray(flows.map { flow ->
+            JSONObject().put("id", flow.id).put("title", flow.title).put("subject", flow.subject).put("description", flow.description).put("isTemplate", flow.isTemplate)
+                .put("blocks", JSONArray(flow.blocks.map { block -> JSONObject().put("id", block.id).put("title", block.title).put("durationMinutes", block.durationMinutes).put("type", block.type.name) }))
+        }))
+        return preferences.edit().putString("flows-v1", root.toString()).commit()
+    }
+
     fun read(): Pair<List<StudySession>, List<Reflection>>? {
         val raw = preferences.getString("sessions-v1", null) ?: return null
         val root = JSONObject(raw)

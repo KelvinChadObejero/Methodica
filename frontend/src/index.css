@@ -1772,10 +1772,9 @@ button:disabled {
   margin-top: 6px;
   line-height: 1.5;
 }
-.library-item > .text-button {
-  color: var(--ink-soft);
-  font-weight: 400;
-  font-size: 11px;
+.library-delete {
+  min-height: 44px;
+  margin-top: 10px;
 }
 .editor-panel {
   padding: 26px;

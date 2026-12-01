@@ -70,8 +70,8 @@ test("study journey persists flows, sessions, reflections and imports across API
     tag: "Biology",
     totalMinutes: 999,
     blocks: [
-      { title: "Recall", type: "recall", durationMinutes: 1 },
-      { title: "Explain", type: "review", durationMinutes: 2 },
+      { title: "Recall", type: "recall", durationMinutes: 2 },
+      { title: "Explain", type: "review", durationMinutes: 3 },
     ],
   };
   for (const invalid of [
@@ -82,6 +82,11 @@ test("study journey persists flows, sessions, reflections and imports across API
     { ...body, blocks: [{ title: "Invalid", type: "focus", durationMinutes: -2 }] },
     { ...body, blocks: [{ title: "Break only", type: "break", durationMinutes: 5 }] },
     { ...body, blocks: [{ title: "Fractional", type: "focus", durationMinutes: 1.5 }] },
+    {
+      ...body,
+      totalMinutes: 999,
+      blocks: [{ title: "Too short", type: "focus", durationMinutes: 4 }],
+    },
   ]) {
     assert.equal((await request("/api/flows", "POST", invalid)).status, 400);
   }
@@ -89,7 +94,20 @@ test("study journey persists flows, sessions, reflections and imports across API
   assert.equal(created.status, 201);
   const flow = created.body as StudyFlow;
   assert.equal(flow.title, "Biology review");
-  assert.equal(flow.totalMinutes, 3);
+  assert.equal(flow.totalMinutes, 5);
+  assert.equal(
+    (
+      await request(`/api/flows/${flow.id}`, "PUT", {
+        ...body,
+        blocks: [{ title: "Too short", type: "focus", durationMinutes: 4 }],
+      })
+    ).status,
+    400
+  );
+  assert.equal(
+    (await request("/api/flows")).body.find((item: StudyFlow) => item.id === flow.id).totalMinutes,
+    5
+  );
   const withTechnique = {
     ...body,
     blocks: [{ title: "Explain", type: "recall", studyTypeId: "feynman", durationMinutes: 10 }],
